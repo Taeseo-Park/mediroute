@@ -35,18 +35,21 @@ def load_professors(department: str) -> list[dict[str, Any]]:
     return [record for record in records if record.get("department") == department]
 
 
-def career_score(years: Any, position: str | None) -> tuple[float, str]:
-    if years is not None and years != "":
-        try:
-            numeric = float(years)
-        except (TypeError, ValueError):
-            pass
-        else:
-            if numeric >= 0:
-                return round(min(1, numeric / DEMO_CAREER_MAX_YEARS), 4), "연차 기준(데모)"
-    if position in DEMO_POSITION_SCORES:
-        return DEMO_POSITION_SCORES[position], "직급 기준(데모)"
-    return 0.5, "정보 없음(0.5)"
+# 경력 점수 계산 로직
+def career_score(years, accuracy=None):
+    """확정 기준: 경력점수 = min(경력연수 / 15, 1)."""
+
+    if years is None or years == "":
+        return None, "경력 미산정"
+
+    years = float(years)
+
+    if years < 0:
+        return None, "비정상적인 경력 연수"
+
+    score = min(years / 15.0, 1.0)
+
+    return round(score, 4), accuracy or "산정 근거 미표시"
 
 
 def score_record(record: dict[str, Any], condition: str) -> dict[str, Any]:
@@ -74,3 +77,56 @@ def ranked_recommendations(department: str, condition: str) -> list[dict[str, An
     for rank, item in enumerate(rows, start=1):
         item["rank"] = rank
     return rows
+
+
+# 진료적합성 점수 계산 로직
+def calculate_fit_score(
+    selected_field_id,
+    selected_level,
+    selected_parent_id,
+    owned_field_ids,
+    field_lookup,
+):
+    """
+    selected_level: '상위' 또는 '세부'
+    owned_field_ids: 교수가 '보유'한 분야ID들의 집합
+    field_lookup: 분야ID별 분야 정보 딕셔너리
+    """
+
+    selected_field_id = str(selected_field_id)
+    owned = {str(x) for x in owned_field_ids}
+
+    # 세부분야를 선택한 경우
+    if selected_level == "세부":
+        if selected_field_id in owned:
+            return 1.0
+
+        if selected_parent_id is not None:
+            parent_id = str(selected_parent_id)
+
+            # 상위분야 자체를 보유한 경우
+            if parent_id in owned:
+                return 0.6
+
+            # 같은 상위분야의 다른 세부분야를 보유한 경우
+            for field_id in owned:
+                field = field_lookup.get(field_id)
+                if field and str(field.get("상위분야ID")) == parent_id:
+                    return 0.6
+
+        return 0.3
+
+    # 상위분야를 선택한 경우
+    if selected_level == "상위":
+        if selected_field_id in owned:
+            return 1.0
+
+        # 해당 상위분야의 세부분야를 보유한 경우
+        for field_id in owned:
+            field = field_lookup.get(field_id)
+            if field and str(field.get("상위분야ID")) == selected_field_id:
+                return 1.0
+
+        return 0.3
+
+    raise ValueError("분야 수준은 상위 또는 세부여야 합니다.")

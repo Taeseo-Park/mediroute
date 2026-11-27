@@ -44,11 +44,11 @@ class Hospital:
 # 자동차 진입구/외래동 출입구가 아니므로, 실제 서비스 전에 카카오맵에서
 # 수단별(차량·도보 등) 진입 좌표를 직접 검증하고 필요시 조정할 것.
 HOSPITALS = [
-    Hospital("ajou", "아주대학교병원", "경기 수원시 영통구 월드컵로 164", 37.2794612, 127.0476837),
-    Hospital("vincent", "가톨릭대학교 성빈센트병원", "경기 수원시 팔달구 중부대로 93", 37.2768855, 127.0267533),
-    Hospital("yongin", "용인세브란스병원", "경기 용인시 기흥구 동백죽전대로 363", 37.2708050, 127.1485144),
-    Hospital("snubh", "분당서울대학교병원", "경기 성남시 분당구 구미로173번길 82", 37.3516694, 127.1234066),
-    Hospital("cha", "분당차병원", "경기 성남시 분당구 야탑로 59", 37.4102384, 127.1254535),
+    Hospital("AJ", "아주대학교병원", "경기 수원시 영통구 월드컵로 164", 37.2794612, 127.0476837),
+    Hospital("SV", "가톨릭대학교 성빈센트병원", "경기 수원시 팔달구 중부대로 93", 37.2768855, 127.0267533),
+    Hospital("YS", "용인세브란스병원", "경기 용인시 기흥구 동백죽전대로 363", 37.2708050, 127.1485144),
+    Hospital("SN", "분당서울대학교병원", "경기 성남시 분당구 구미로173번길 82", 37.3516694, 127.1234066),
+    Hospital("CH", "분당차병원", "경기 성남시 분당구 야탑로 59", 37.4102384, 127.1254535),
 ]
 HOSPITAL_LOOKUP = {h.id: h for h in HOSPITALS}
 MODES = {"car", "transit", "walk", "bike"}
@@ -245,26 +245,106 @@ def hospitals():
                     "score_limit_minutes": LIMIT_MINUTES})
 
 
+
 @app.get("/api/specialties")
 def specialties():
-    """첫 화면의 진료과/부위/질환 옵션. 질환명은 현재 UI 입력 용도입니다."""
-    return jsonify({"departments": SPECIALTIES, "data_source": "demo"})
+    if os.getenv("PROFESSOR_SOURCE", "mock") == "db":
+        try:
+            from db_api import load_catalog_db
 
+            result = load_catalog_db()
+            result["data_source"] = "db"
+            return jsonify(result)
+
+        except Exception:
+            app.logger.exception("진료 분야 DB 조회 실패")
+            return jsonify({
+                "error": "진료 분야 정보를 불러오지 못했습니다."
+            }), 503
+
+    return jsonify({
+        "departments": SPECIALTIES,
+        "data_source": "demo"
+    })
+
+# .env의 설정 하나로 데이터 원본을 구분
+# PROFESSOR_SOURCE=mock	기존 가상 교수 JSON 조회
+# PROFESSOR_SOURCE=db	실제 MySQL에서 교수 조회
 
 @app.get("/api/recommendations")
 def recommendations():
-    """전문성 기준 가상 교수 순위. 이동거리·시간은 /api/evaluate 결과와 UI에서 결합."""
-    department = request.args.get("department", "정형외과")
-    condition = request.args.get("condition", "무릎")
+    if os.getenv("PROFESSOR_SOURCE", "mock") == "db":
+        standard_code = request.args.get(
+            "standard_code", ""
+        ).strip()
+        field_id = request.args.get(
+            "field_id", ""
+        ).strip()
+
+        if not standard_code or not field_id:
+            return jsonify({
+                "error": "진료과 코드와 분야ID가 필요합니다."
+            }), 400
+
+        try:
+            from db_api import rank_professors_db
+
+            items = rank_professors_db(
+                standard_code, field_id
+            )
+
+            return jsonify({
+                "data_source": "db",
+                "is_demo": False,
+                "weight_fitness": 0.8,
+                "weight_career": 0.2,
+                "results": items,
+                "total": len(items),
+            })
+
+        except ValueError as error:
+            return jsonify({
+                "error": str(error)
+            }), 400
+
+        except Exception:
+            app.logger.exception("교수 추천 DB 조회 실패")
+            return jsonify({
+                "error": "교수 데이터를 불러오지 못했습니다."
+            }), 503
+
+    # 기존 가상 데이터 모드
+    department = request.args.get(
+        "department", "정형외과"
+    )
+    condition = request.args.get(
+        "condition", "무릎"
+    )
+
     if department not in DEPARTMENTS:
-        return jsonify({"error": "지원하지 않는 진료과입니다."}), 400
+        return jsonify({
+            "error": "지원하지 않는 진료과입니다."
+        }), 400
+
     if condition not in CONDITIONS[department]:
-        return jsonify({"error": "선택한 진료과의 세부 분야를 확인하세요."}), 400
-    items = ranked_recommendations(department, condition)
-    return jsonify({"department": department, "condition": condition,
-                    "data_source": "demo", "is_demo": True,
-                    "weight_fitness": 0.8, "weight_career": 0.2,
-                    "results": items, "total": len(items)})
+        return jsonify({
+            "error": "선택한 분야를 확인하세요."
+        }), 400
+
+    items = ranked_recommendations(
+        department, condition
+    )
+
+    return jsonify({
+        "department": department,
+        "condition": condition,
+        "data_source": "demo",
+        "is_demo": True,
+        "weight_fitness": 0.8,
+        "weight_career": 0.2,
+        "results": items,
+        "total": len(items),
+    })
 
 
 @app.get("/api/search")

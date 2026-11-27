@@ -7,6 +7,8 @@ const state = {
   origin: null, mode: 'car', route: null,
   map: null, originMarker: null, destinationMarker: null, routePolyline: null
 };
+state.fieldIds = {};
+state.isDemo = true;
 const $ = id => document.getElementById(id);
 const modeLabels = {car:'자동차',transit:'대중교통',walk:'도보',bike:'자전거'};
 const kakaoModes = {car:'car',transit:'traffic',walk:'walk',bike:'bicycle'};
@@ -55,7 +57,14 @@ function populateDepartments() {
     opt.textContent = department;
     select.appendChild(opt);
   });
+  const names = Object.keys(state.catalog);
+
+  if (!names.includes(state.department)) {
+  state.department = names[0] || '';
+  }
+
   select.value = state.department;
+
   renderCategories();
 }
 function renderCategories() {
@@ -81,9 +90,16 @@ function renderDetails() {
     button.addEventListener('click', () => {state.detail=detail;renderDetails();});
     root.appendChild(button);
   });
+  
   $('selectionSummary').replaceChildren(
-    text('strong',state.detail || '세부 분야를 선택해 주세요'),
-    text('span',`${state.department} · ${state.category}  |  추천 기준: ${state.category} 분야의 가상 전문성 점수`)
+    text('strong', state.detail || '세부 분야를 선택해 주세요'),
+    text(
+      'span',
+      `${state.department} · ${state.category} | ` +
+      (state.fieldIds?.[state.department]
+        ? '추천 기준: 진료적합성 80% + 경력점수 20%'
+        : '추천 기준: 가상 전문성 점수')
+    )
   );
 }
 function hospitalFor(professor) {return state.hospitals.find(h => h.id === professor.hospital_id);}
@@ -98,23 +114,91 @@ function formatDistance(hospital) {
   if (!state.origin) return '내 위치 설정 시 거리 표시';
   return `직선거리 약 ${directDistance(state.origin.lat,state.origin.lng,hospital.lat,hospital.lng).toFixed(1)} km`;
 }
+
 async function getRecommendations() {
-  const button = $('recommendBtn');button.disabled=true;button.textContent='교수 추천 조회 중...';
-  notice('intakeStatus','진료 전문성 기준으로 가상 교수 데이터를 정렬합니다.');
+  const button = $('recommendBtn');
+
+  button.disabled = true;
+  button.textContent = '교수 추천 조회 중...';
+
+  notice(
+    'intakeStatus',
+    '진료 전문성 기준으로 교수 데이터를 조회합니다.'
+  );
+
   try {
-    const qs = new URLSearchParams({department:state.department,condition:state.category});
-    const data = await jsonFetch(`/api/recommendations?${qs.toString()}`);
-    state.professors = data.results || [];state.shown=5;
-    showScreen('results');renderRecommendations();
+    let qs;
+
+    const deptInfo = state.fieldIds[state.department];
+
+    if (deptInfo) {
+      // 실제 DB 사용
+      const upper =
+        deptInfo.upper[state.category];
+
+      if (!upper) {
+        throw new Error('상위분야를 확인하세요.');
+      }
+
+      const isUpperChoice =
+        state.detail.startsWith('잘 모르겠어요');
+
+      const fieldId = isUpperChoice
+        ? upper.id
+        : upper.details[state.detail];
+
+      if (!fieldId) {
+        throw new Error('선택한 세부분야 ID가 없습니다.');
+      }
+
+      qs = new URLSearchParams({
+        standard_code: deptInfo.standard_code,
+        field_id: fieldId
+      });
+
+    } else {
+      // 기존 가상 데이터 사용
+      qs = new URLSearchParams({
+        department: state.department,
+        condition: state.category
+      });
+    }
+
+    const data = await jsonFetch(
+      `/api/recommendations?${qs.toString()}`
+    );
+
+    state.professors = data.results || [];
+    state.isDemo = data.is_demo === true;
+    state.shown = 5;
+
+    showScreen('results');
+    renderRecommendations();
     requestDistanceLocation();
-    notice('intakeStatus','');
-  } catch (error) {notice('intakeStatus',`추천 조회 실패: ${error.message}`,'error');}
-  finally {button.disabled=false;button.innerHTML='추천 교수 보기 <span aria-hidden="true">→</span>';}
+
+    notice('intakeStatus', '');
+
+  } catch (error) {
+    notice(
+      'intakeStatus',
+      `추천 조회 실패: ${error.message}`,
+      'error'
+    );
+
+  } finally {
+    button.disabled = false;
+    button.innerHTML =
+      '추천 교수 보기 <span aria-hidden="true">→</span>';
+  }
 }
+
 function renderRecommendations() {
   const root=$('recommendations');root.replaceChildren();
   $('resultsTitle').textContent=`${state.category} 분야 추천 교수`;
-  $('resultsDescription').textContent=`${state.department} · ${state.detail} · 진료 전문성 점수 기준 (시연용)`;
+  $('resultsDescription').textContent =
+  `${state.department} · ${state.detail} · ` +
+  `진료 전문성 점수 기준` +
+  (state.isDemo ? ' (시연용)' : ' (DB 기반)');
   $('recommendationCount').textContent=`추천 교수 ${state.professors.length}명 · ${Math.min(state.shown,state.professors.length)}명 표시`;
   if (!state.professors.length) {
     root.appendChild(text('div','해당 분야의 교수 데이터가 아직 없습니다. DB 연동 후 결과를 제공할 예정입니다.','empty-route'));
@@ -125,7 +209,9 @@ function renderRecommendations() {
     const main=document.createElement('div'); main.className='professor-info';
     const top=document.createElement('div'); top.className='professor-identity';
     top.append(text('span',String(professor.rank).padStart(2,'0'),'professor-rank'),text('strong',professor.name));
-    top.append(text('span','가상 데이터','tag-amber'));
+    if (state.isDemo) {
+      top.append(text('span', '가상 데이터', 'tag-amber'));
+    }
     main.append(top);
     main.append(text('p',`${hospital?.name || '병원 미연동'} · ${professor.department}`,'professor-affiliation'));
     main.append(text('p',`진료 분야: ${professor.specialty}`,'professor-specialty'));
@@ -348,6 +434,7 @@ async function start(){
   try{
     const [catalog,hospitals]=await Promise.all([jsonFetch('/api/specialties'),jsonFetch('/api/hospitals')]);
     state.catalog=catalog.departments||{};
+    state.fieldIds = catalog.field_ids || {};
     state.hospitals=hospitals.hospitals||[];
     populateDepartments();
   }catch(error){
