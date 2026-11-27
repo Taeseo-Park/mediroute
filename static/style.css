@@ -10,3 +10,12 @@
 @media(max-width:620px){.container{padding-left:16px;padding-right:16px}.main-content{padding-top:18px}.header-inner{height:62px}.project-tag{display:none}.progress{gap:6px;margin-bottom:24px}.progress-step{font-size:10px;gap:5px}.progress-step span{width:23px;height:23px;font-size:9px}.progress-connector{min-width:8px}.page-heading h1{font-size:22px}.page-heading p:not(.eyebrow){font-size:12px}.intake-card{padding:20px 17px}.choice{padding:8px 12px;font-size:12px;min-height:37px}.intake-actions .btn-large{width:100%}.result-toolbar{flex-wrap:wrap}.professor-card{padding:15px;align-items:start}.professor-identity strong{font-size:13px}.professor-affiliation,.professor-specialty,.expertise-score,.distance-text{font-size:11px}.navigate-btn{padding:9px 10px;min-width:75px}.route-sidebar{padding:15px}.stat-grid{grid-template-columns:1fr 1fr}.stat:last-child{grid-column:1/-1}.map-card #map{height:300px}.notice{flex-wrap:wrap}.footer{padding:20px 12px}}
 
 .location-search .btn-small{flex-shrink:0;white-space:nowrap;min-width:56px}
+
+.profile-link {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    color: #285e71;
+    text-decoration: underline;
+    margin: 5px 0;
+}

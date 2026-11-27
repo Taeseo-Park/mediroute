@@ -26,22 +26,17 @@ function text(tag, content, className) {
   return node;
 }
 function showScreen(name) {
-  state.screen = name;
-  for (const step of ['intake','results','route']) {
-    $(`screen-${step}`).hidden = step !== name;
-    document.querySelector(`[data-progress="${step}"]`).classList.toggle('active', step === name);
+  state.screen=name;
+  for(const screen of document.querySelectorAll('section.screen[id^="screen-"]')) {
+    screen.hidden=screen.id!==`screen-${name}`;
   }
+  for(const step of document.querySelectorAll('[data-progress]')) step.classList.toggle('active',step.dataset.progress===name);
+  showBookingNav(name);
   window.scrollTo(0,0);
-  if (name === 'route') {
-    requestAnimationFrame(() => {
-      initializeMap();
-      if (state.map) {
-        state.map.relayout();
-        updateMapViewport();
-      }
-    });
-  }
+  if(name==='route') requestAnimationFrame(()=>{initializeMap();if(state.map){state.map.relayout();updateRouteViewportSafe();}});
 }
+function updateRouteViewportSafe(){clearPolyline();updateOriginMarker();updateMapViewport();}
+
 async function jsonFetch(url, options) {
   const response = await fetch(url, options);
   const data = await response.json();
@@ -102,7 +97,12 @@ function renderDetails() {
     )
   );
 }
-function hospitalFor(professor) {return state.hospitals.find(h => h.id === professor.hospital_id);}
+function hospitalFor(professor) {
+  if(!professor)return undefined;
+  const alias={ajou:'AJ',cha:'CH',snubh:'SN',vincent:'SV',yongin:'YS'};
+  const normalize=id=>alias[id]||String(id||'').toUpperCase();
+  return state.hospitals.find(h=>normalize(h.id)===normalize(professor.hospital_id));
+}
 function toRadians(n) {return n*Math.PI/180;}
 function directDistance(lat1,lon1,lat2,lon2) {
   const dLat=toRadians(lat2-lat1),dLon=toRadians(lon2-lon1);
@@ -153,7 +153,8 @@ async function getRecommendations() {
 
       qs = new URLSearchParams({
         standard_code: deptInfo.standard_code,
-        field_id: fieldId
+        field_id: fieldId,
+        ...prefs()
       });
 
     } else {
@@ -174,7 +175,7 @@ async function getRecommendations() {
 
     showScreen('results');
     renderRecommendations();
-    requestDistanceLocation();
+    await chooseOrigin();
 
     notice('intakeStatus', '');
 
@@ -192,41 +193,7 @@ async function getRecommendations() {
   }
 }
 
-function renderRecommendations() {
-  const root=$('recommendations');root.replaceChildren();
-  $('resultsTitle').textContent=`${state.category} 분야 추천 교수`;
-  $('resultsDescription').textContent =
-  `${state.department} · ${state.detail} · ` +
-  `진료 전문성 점수 기준` +
-  (state.isDemo ? ' (시연용)' : ' (DB 기반)');
-  $('recommendationCount').textContent=`추천 교수 ${state.professors.length}명 · ${Math.min(state.shown,state.professors.length)}명 표시`;
-  if (!state.professors.length) {
-    root.appendChild(text('div','해당 분야의 교수 데이터가 아직 없습니다. DB 연동 후 결과를 제공할 예정입니다.','empty-route'));
-  }
-  for (const professor of state.professors.slice(0,state.shown)) {
-    const hospital = hospitalFor(professor);
-    const card = document.createElement('article');card.className='professor-card';
-    const main=document.createElement('div'); main.className='professor-info';
-    const top=document.createElement('div'); top.className='professor-identity';
-    top.append(text('span',String(professor.rank).padStart(2,'0'),'professor-rank'),text('strong',professor.name));
-    if (state.isDemo) {
-      top.append(text('span', '가상 데이터', 'tag-amber'));
-    }
-    main.append(top);
-    main.append(text('p',`${hospital?.name || '병원 미연동'} · ${professor.department}`,'professor-affiliation'));
-    main.append(text('p',`진료 분야: ${professor.specialty}`,'professor-specialty'));
-    main.append(text('div',`전문성 ${professor.expertise_score_100.toFixed(1)}점  (적합성 ${(professor.fitness_score*100).toFixed(0)} · 경력 ${(professor.career_score*100).toFixed(0)})`,'expertise-score'));
-    main.append(text('span',formatDistance(hospital),'distance-text'));
-    const action=document.createElement('div');action.className='professor-actions';
-    if (hospital) {
-      const button=text('button','길찾기 ↗','btn btn-outline navigate-btn');button.type='button';
-      button.setAttribute('aria-label',`${professor.name}의 소속 병원 ${hospital.name} 길찾기`);
-      button.addEventListener('click',()=>openRouteFor(professor));action.appendChild(button);
-    } else {action.appendChild(text('span','병원 연동 대기','muted'));}
-    card.append(main,action);root.appendChild(card);
-  }
-  $('showMoreRecommendations').hidden=state.shown>=state.professors.length;
-}
+function renderRecommendations() { renderBookingRecommendations(); }
 function requestDistanceLocation() {
   if(state.origin) {
     notice('distanceNotice','현재 설정된 위치를 기준으로 직선거리를 표시합니다. 실제 이동거리는 길찾기에서 확인할 수 있어요.','success');
@@ -425,7 +392,7 @@ async function start(){
   $('departmentSelect').addEventListener('change',()=>{state.category='';state.detail='';renderCategories();});
   $('recommendBtn').addEventListener('click',getRecommendations);
   $('resultsBack').addEventListener('click',()=>showScreen('intake'));
-  $('routeBack').addEventListener('click',()=>showScreen('results'));
+  $('routeBack').addEventListener('click',()=>goBooking(book.routeReturn||'results'));
   $('showMoreRecommendations').addEventListener('click',()=>{state.shown=Math.min(state.professors.length,state.shown+5);renderRecommendations();});
   $('locateBtn').addEventListener('click',locate);
   $('searchForm').addEventListener('submit',searchLocation);

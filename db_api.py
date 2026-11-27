@@ -109,6 +109,7 @@ def rank_professors_db(standard_code, selected_field_id):
                 SELECT DISTINCT
                     p.`교수ID` AS id,
                     p.`이름` AS name,
+                    p.`상세페이지URL` AS profile_url,
                     p.`경력_년` AS career_years,
                     p.`경력_정확도` AS career_accuracy,
                     h.`병원ID` AS db_hospital_id,
@@ -232,6 +233,7 @@ def rank_professors_db(standard_code, selected_field_id):
                 professor["db_hospital_id"]
             ),
             "name": professor["name"],
+            "profile_url": professor["profile_url"],
             "department": professor["department"],
             "specialty": ", ".join(specialty_names[:4])
                          or "전문분야 정보 없음",

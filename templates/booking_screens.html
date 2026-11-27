@@ -1,0 +1,58 @@
+<section class="screen booking-screen" id="screen-login">
+  <div class="booking-hero"><span class="booking-logo">✚</span><h1>스마트 진료예약</h1><p>경기 남부 대학병원 5곳을 한 번에</p></div>
+  <form id="loginForm" class="booking-card booking-form">
+    <h2>로그인</h2><label>통합 회원ID<input name="member_id" required maxlength="20" autocomplete="username" placeholder="가입할 때 발급된 ID"></label>
+    <label>비밀번호<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+    <button class="btn btn-primary" type="submit">로그인</button><p id="loginMessage" class="booking-status" role="status"></p>
+    <button type="button" class="btn btn-outline" data-screen="signup">처음 오셨나요? 회원가입</button>
+  </form><p class="booking-note">대학 과제 시연용입니다. 실제 주민등록번호·환자정보·실제 주소를 입력하지 마세요.</p>
+</section>
+<section class="screen booking-screen" id="screen-signup" hidden>
+  <button class="back-button" data-screen="login">← 로그인</button><h1>처음 오셨네요</h1><p>통합 회원ID를 발급받으세요.</p>
+  <form id="signupForm" class="booking-card booking-form">
+    <label>시연용 가입 코드<input name="signup_code" type="password" required maxlength="128" autocomplete="off"></label>
+    <label>가상 이름<input name="name" required maxlength="50" placeholder="시연회원"></label>
+    <label>비밀번호 (10자 이상)<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label>
+    <label>가상 생년월일<input name="birth" type="date"></label>
+    <label>성별<select name="gender"><option value="">선택 안 함</option><option>남</option><option>여</option></select></label>
+    <label>가상 연락처<input name="phone" maxlength="20" placeholder="선택 입력"></label>
+    <label>시연용 도로명 주소<input name="address" id="signupAddress" maxlength="150" placeholder="예: 공공장소 주소"></label>
+    <button id="signupSearch" type="button" class="btn btn-outline">주소 검색</button><div id="signupAddressResults"></div>
+    <label>상세 주소 (선택)<input name="detail_address" maxlength="45" placeholder="가상 주소만 입력"></label>
+    <label class="booking-check"><input type="checkbox" required> 실제 개인정보를 입력하지 않겠습니다.</label>
+    <button class="btn btn-primary" type="submit">가입하고 계속</button><p id="signupMessage" class="booking-status" role="status"></p>
+  </form>
+</section>
+<section class="screen booking-screen" id="screen-home" hidden>
+  <p class="booking-kicker">안녕하세요</p><h1 id="homeName">회원님</h1><p id="homeId" class="booking-note"></p>
+  <div class="booking-hero booking-home-hero"><p>경기 남부 대학병원 5곳</p><h2>어디가 불편하세요?<br>맞는 교수님을 찾아드려요</h2><button class="btn booking-light" data-screen="intake">진료 예약하기 →</button></div>
+  <h2>다가오는 예약</h2><div id="homeUpcoming" class="booking-list"></div>
+  <h2>대기 중</h2><div id="homeWaiting" class="booking-list"></div><p id="homeMessage" class="booking-status" role="status"></p>
+</section>
+<section class="screen booking-screen" id="screen-schedule" hidden>
+  <button class="back-button" id="scheduleBack">← 이전 화면</button><h1 id="scheduleTitle">날짜·시간 선택</h1><p id="scheduleSubtitle"></p>
+  <div class="booking-tabs"><button id="slotTab" type="button">예약 가능한 날</button><button id="waitTab" type="button">취소 자리 대기</button></div>
+  <p id="weeklyPattern" class="booking-note"></p><label class="booking-check" id="allSlotsLabel"><input type="checkbox" id="allSlots">희망 요일·시간 제한 없이 보기</label>
+  <div class="booking-card calendar"><div class="calendar-head"><button id="monthPrev" type="button" aria-label="이전 달">‹</button><strong id="calendarMonth"></strong><button id="monthNext" type="button" aria-label="다음 달">›</button></div><div id="calendarDays" class="calendar-grid"></div></div>
+  <div id="selectedDayInfo" class="booking-card"></div><p id="scheduleMessage" class="booking-status" role="status"></p>
+  <button class="btn btn-primary booking-wide" id="scheduleNext" disabled>날짜·시간을 선택해 주세요</button>
+  <p class="booking-note">첫 진료는 병원의 안내 사항을 확인하세요. 대기 신청 및 알림은 이번 시연 범위에서 제외됩니다.</p>
+</section>
+<section class="screen booking-screen" id="screen-confirm" hidden>
+  <button class="back-button" data-screen="schedule">← 일정 바꾸기</button><h1>예약 확인</h1><p>다음 내용으로 예약하시겠어요?</p><div id="confirmInfo" class="booking-card booking-info"></div>
+  <form id="confirmForm" class="booking-form"><label>교수님에게 전달할 요청사항 (선택)<textarea name="notes" maxlength="1000" rows="4" placeholder="시연용 요청사항만 입력하세요"></textarea></label><p id="referralNotice" class="booking-alert" hidden>진료의뢰서가 없으면 건강보험 적용이 제한될 수 있습니다. 실제 진료 요건은 병원에 확인하세요.</p><button class="btn btn-primary" type="submit">예약 확정</button><p id="confirmMessage" class="booking-status" role="status"></p></form>
+</section>
+<section class="screen booking-screen" id="screen-done" hidden>
+  <div class="booking-done"><span>✓</span><h1>예약이 확정됐습니다</h1><p>시연용 통합 DB에 저장되었습니다.</p></div><div id="doneInfo" class="booking-card booking-info"></div><button id="doneRoute" class="btn btn-outline booking-wide">카카오맵 길찾기</button><button class="btn btn-primary booking-wide" data-screen="mypage">내 예약 보기</button><button class="btn btn-outline booking-wide" data-screen="home">홈으로</button>
+</section>
+<section class="screen booking-screen" id="screen-mypage" hidden>
+  <h1>마이페이지</h1><p id="myName"></p><div class="booking-tabs" id="myTabs"><button data-tab="upcoming" type="button">예정</button><button data-tab="waiting" type="button">대기</button><button data-tab="past" type="button">지난 진료</button></div>
+  <div id="myList" class="booking-list"></div><p id="myMessage" class="booking-status" role="status"></p><button id="logoutBtn" class="btn btn-outline booking-wide">로그아웃</button>
+</section>
+<section class="screen booking-screen" id="screen-resdetail" hidden>
+  <button class="back-button" id="detailBack">← 마이페이지</button><h1>예약 상세</h1><div id="detailInfo" class="booking-card booking-info"></div><button id="detailRoute" class="btn btn-outline booking-wide">카카오맵 길찾기</button><button id="detailCancel" class="btn booking-danger booking-wide">예약 취소</button><p id="detailMessage" class="booking-status" role="status"></p>
+</section>
+<section class="screen booking-screen" id="screen-directory" hidden>
+  <h1>병원 안내</h1><p>5개 대학병원 대표전화 및 주소</p><div id="directoryList" class="booking-list"></div><p id="directoryMessage" class="booking-status" role="status"></p>
+</section>
+<dialog id="cancelDialog" class="booking-dialog"><h2>예약을 취소할까요?</h2><p id="cancelSummary"></p><p class="booking-note">대기자 자동 알림은 구현하지 않았습니다.</p><div class="booking-actions"><button id="cancelClose" class="btn btn-outline" type="button">돌아가기</button><button id="cancelConfirm" class="btn booking-danger" type="button">예약 취소하기</button></div><p id="cancelMessage" class="booking-status"></p></dialog>

@@ -24,6 +24,8 @@ def get_connection():
     }
 
     ca = os.getenv("DB_SSL_CA")
+    if not ca:
+        raise RuntimeError("DB_SSL_CA 인증서 경로를 설정하세요.")
 
     if ca:
         settings.update({

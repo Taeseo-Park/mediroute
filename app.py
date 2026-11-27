@@ -292,6 +292,8 @@ def recommendations():
             items = rank_professors_db(
                 standard_code, field_id
             )
+            from booking_api import enrich_recommendations
+            items = enrich_recommendations(items, request.args)
 
             return jsonify({
                 "data_source": "db",
@@ -431,6 +433,11 @@ def evaluate():
             item["rank"] = rank
     return jsonify({"mode": mode, "origin": {"lat": lat, "lng": lng},
                     "score_limit_minutes": LIMIT_MINUTES, "results": results})
+
+
+# MEDIROUTE_BOOKING_V1
+from booking_api import install_booking
+install_booking(app, kakao_get)
 
 
 if __name__ == "__main__":
