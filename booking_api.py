@@ -109,7 +109,7 @@ def register():
     expected = os.environ.get('DEMO_SIGNUP_CODE', '')
     code = value(b, 'signup_code', 128, True)
     if not expected or not hmac.compare_digest(expected.encode(), code.encode()):
-        return jsonify(error='시연용 가입 코드가 올바르지 않습니다.'), 403
+        return jsonify(error='가입 코드가 올바르지 않습니다.'), 403
     name = value(b, 'name', 50, True)
     password = value(b, 'password', 128, True)
     if len(password) < 10:
@@ -176,10 +176,12 @@ def pref_clause(days, period):
 
 
 SLOT_COLS = "s.`일정ID` AS id,s.`교수ID` AS professor_id,DATE_FORMAT(s.`날짜`,'%%Y-%%m-%%d') AS date,TIME_FORMAT(s.`시간`,'%%H:%%i') AS time"
-FREE = "s.`예약가능여부`=1 AND NOT EXISTS (SELECT 1 FROM `예약` r WHERE r.`유효일정ID`=s.`일정ID`)"
+FREE = "s.`예약가능여부`=1 AND NOT EXISTS (SELECT 1 FROM `예약` r WHERE r.`유효일정ID`=s.`일정ID`) AND NOT EXISTS (SELECT 1 FROM `대기연동` x WHERE x.`배정일정ID`=s.`일정ID`)"
 
 
 def enrich_recommendations(items, args):
+    from waitlist_api import refresh_due
+    refresh_due()
     if not items:
         return items
     days, period = preferences(args)
@@ -207,6 +209,8 @@ def enrich_recommendations(items, args):
 @bp.get('/professors/<pid>/slots')
 @login_required
 def slots(pid):
+    from waitlist_api import refresh_due
+    refresh_due()
     days, period = preferences(request.args)
     extra, ep = pref_clause(days,period)
     with get_connection() as conn, conn.cursor() as cur:
@@ -220,21 +224,27 @@ def slots(pid):
 @bp.get('/professors/<pid>/wait-dates')
 @login_required
 def wait_dates(pid):
-    # Show fully booked dates, not administrative closures with no active reservation.
+    from waitlist_api import refresh_due
+    refresh_due()
+    now=now_kst();mid=session['member_id']
     with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(f'''SELECT DATE_FORMAT(s.`날짜`,'%%Y-%%m-%%d') AS date,
-            SUM(CASE WHEN {FREE} THEN 1 ELSE 0 END) AS available,
-            SUM(CASE WHEN r.`유효일정ID` IS NOT NULL THEN 1 ELSE 0 END) AS booked
+        cur.execute(f'''SELECT {SLOT_COLS},r.`회원ID` AS booked_member,
+            x.`대기ID` AS held_id,
+            (SELECT COUNT(*) FROM `대기` w WHERE w.`희망일정ID`=s.`일정ID` AND w.`상태` IN {ACTIVE_WAIT}) AS wait_count,
+            EXISTS(SELECT 1 FROM `대기` w WHERE w.`희망일정ID`=s.`일정ID` AND w.`회원ID`=%s AND w.`상태` IN {ACTIVE_WAIT}) AS own_wait
             FROM `진료일정` s LEFT JOIN `예약` r ON r.`유효일정ID`=s.`일정ID`
+            LEFT JOIN `대기연동` x ON x.`배정일정ID`=s.`일정ID`
             WHERE s.`교수ID`=%s AND s.`날짜` >= %s AND TIMESTAMP(s.`날짜`,s.`시간`)>%s
-            GROUP BY s.`날짜` HAVING available=0 AND booked>0 ORDER BY s.`날짜`''',(pid,now_kst().date(),now_kst()))
-        dates = cur.fetchall()
-        cur.execute(f'''SELECT DATE_FORMAT(`희망날짜`,'%%Y-%%m-%%d') AS date,`자리번호` AS position
-            FROM `대기` WHERE `교수ID`=%s AND `희망날짜` >= %s AND `상태` IN {ACTIVE_WAIT} ORDER BY `자리번호`''',(pid,now_kst().date()))
-        grouped = {}
-        for r in cur.fetchall():
-            grouped.setdefault(r['date'],[]).append(r['position'])
-    return jsonify(dates=[{'date':r['date'],'occupied':grouped.get(r['date'],[]),'count':len(grouped.get(r['date'],[]))} for r in dates])
+            AND (r.`예약ID` IS NOT NULL OR x.`배정일정ID` IS NOT NULL)
+            ORDER BY s.`날짜`,s.`시간`''',(mid,pid,now.date(),now))
+        rows=cur.fetchall()
+    grouped={}
+    for r in rows:
+        count=int(r['wait_count']); own_booking=r['booked_member']==mid; own_wait=bool(r['own_wait']); held=bool(r['held_id'])
+        eligible=count<3 and not own_booking and not own_wait
+        item=dict(id=r['id'],date=r['date'],time=r['time'],count=count,held=held,own_booking=own_booking,own_wait=own_wait,eligible=eligible)
+        grouped.setdefault(r['date'],[]).append(item)
+    return jsonify(dates=[dict(date=day,slots=items,open_count=sum(x['eligible'] for x in items)) for day,items in grouped.items()])
 
 
 RES_SELECT = '''SELECT r.`예약ID` AS id,r.`일정ID` AS slot_id,r.`상태` AS status,r.`선택분야ID` AS field_id,
@@ -257,12 +267,9 @@ def reservations():
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(RES_SELECT+' WHERE r.`회원ID`=%s ORDER BY s.`날짜`,s.`시간`', (session['member_id'],))
         rows = cur.fetchall()
-        cur.execute(f'''SELECT w.`대기ID` AS id,w.`교수ID` AS professor_id,p.`이름` AS professor_name,h.`병원명` AS hospital_name,
-           DATE_FORMAT(w.`희망날짜`,'%%Y-%%m-%%d') AS date,w.`자리번호` AS position,w.`상태` AS status,
-           (SELECT COUNT(*) FROM `대기` z WHERE z.`교수ID`=w.`교수ID` AND z.`희망날짜`=w.`희망날짜` AND z.`상태` IN {ACTIVE_WAIT}) AS count
-           FROM `대기` w JOIN `교수` p ON p.`교수ID`=w.`교수ID` JOIN `병원` h ON h.`병원ID`=p.`병원ID`
-           WHERE w.`회원ID`=%s AND w.`상태` IN {ACTIVE_WAIT} ORDER BY w.`희망날짜`''',(session['member_id'],))
-        waits = cur.fetchall()
+    from waitlist_api import member_waits
+    waits = member_waits(session['member_id'])
+
     now = now_kst().strftime('%Y-%m-%d %H:%M:%S')
     upcoming = [r for r in rows if r['status']=='예약확정' and r['date']+' '+r['time']+':00'>now]
     past = [r for r in rows if r['status']=='예약확정' and r['date']+' '+r['time']+':00'<=now]
@@ -281,6 +288,8 @@ def reservation(rid):
 @bp.post('/reservations')
 @login_required
 def create_reservation():
+    from waitlist_api import lock_professor, expire_professor, refresh_due
+    refresh_due()
     b = body()
     slot = value(b,'slot_id',20,True)
     pid = value(b,'professor_id',20,True)
@@ -294,6 +303,8 @@ def create_reservation():
     rid = uid('R')
     with get_connection() as conn, conn.cursor() as cur:
         try:
+            lock_professor(cur,pid)
+            expire_professor(cur,pid,now_kst())
             cur.execute('SELECT `회원ID` FROM `회원` WHERE `회원ID`=%s FOR UPDATE',(mid,))
             if not cur.fetchone():
                 return jsonify(error='회원이 존재하지 않습니다.'),401
@@ -308,6 +319,10 @@ def create_reservation():
             if cur.fetchone():
                 conn.rollback()
                 return jsonify(error='다른 회원이 먼저 예약했습니다.'),409
+            cur.execute('SELECT `대기ID` FROM `대기연동` WHERE `배정일정ID`=%s FOR UPDATE',(slot,))
+            if cur.fetchone():
+                conn.rollback();return jsonify(error='대기자 우선 배정 중인 일정입니다.'),409
+            # MEDIROUTE_SLOT_WAIT_V3: normal bookings and exact-slot waits may coexist.
             hid = row['hospital_id']
             cur.execute('SELECT `병원환자번호` FROM `병원별_환자번호` WHERE `회원ID`=%s AND `병원ID`=%s',(mid,hid))
             if not cur.fetchone():
@@ -331,33 +346,28 @@ def create_reservation():
 @bp.post('/reservations/<rid>/cancel')
 @login_required
 def cancel(rid):
+    from waitlist_api import lock_professor, expire_professor, offer_slot
     mid=session['member_id']
     with get_connection() as conn, conn.cursor() as cur:
+        cur.execute('SELECT r.`일정ID` AS slot,s.`교수ID` AS pid FROM `예약` r JOIN `진료일정` s ON s.`일정ID`=r.`일정ID` WHERE r.`예약ID`=%s AND r.`회원ID`=%s',(rid,mid))
+        found=cur.fetchone()
+    if not found: return jsonify(error='예약을 찾을 수 없습니다.'),404
+    slot,pid=found['slot'],found['pid']
+    with get_connection() as conn,conn.cursor() as cur:
         try:
-            cur.execute('SELECT `일정ID` AS slot FROM `예약` WHERE `예약ID`=%s AND `회원ID`=%s',(rid,mid))
-            row=cur.fetchone()
-            if not row:
-                return jsonify(error='예약을 찾을 수 없습니다.'),404
-            slot=row['slot']
+            lock_professor(cur,pid);expire_professor(cur,pid,now_kst())
             cur.execute('SELECT TIMESTAMP(`날짜`,`시간`) AS visit FROM `진료일정` WHERE `일정ID`=%s FOR UPDATE',(slot,))
             visit=cur.fetchone()['visit']
             cur.execute('SELECT `상태` AS status,`예약일시` AS created FROM `예약` WHERE `예약ID`=%s AND `회원ID`=%s FOR UPDATE',(rid,mid))
-            row=cur.fetchone()
-            if not row or row['status']!='예약확정' or visit<=now_kst():
-                conn.rollback()
-                return jsonify(error='이미 취소되었거나 지난 예약입니다.'),409
-            if row['created']>now_kst():
-                conn.rollback()
-                return jsonify(error='예약일시 데이터가 미래입니다. 관리자에게 문의하세요.'),409
-            cur.execute('UPDATE `예약` SET `상태`=\'예약취소\',`취소일시`=%s WHERE `예약ID`=%s AND `회원ID`=%s',(now_kst(),rid,mid))
-            # The provided schema has no independent closure flag. Reopen only this cancelled active booking.
-            cur.execute('UPDATE `진료일정` SET `예약가능여부`=1 WHERE `일정ID`=%s',(slot,))
+            row=cur.fetchone();now=now_kst()
+            if not row or row['status']!='예약확정' or visit<=now or row['created']>now:
+                conn.rollback();return jsonify(error='취소 가능한 예약이 아닙니다.'),409
+            cur.execute("UPDATE `예약` SET `상태`='예약취소',`취소일시`=%s WHERE `예약ID`=%s AND `회원ID`=%s",(now,rid,mid))
+            offer_slot(cur,pid,slot,now)
             conn.commit()
         except Exception:
-            conn.rollback()
-            raise
+            conn.rollback();raise
     return jsonify(ok=True)
-
 
 @bp.get('/hospital-directory')
 @login_required
@@ -373,6 +383,8 @@ def install_booking(app, kakao_get):
         raise RuntimeError('APP_SECRET_KEY 환경변수에 32자 이상 임의 문자열을 설정하세요.')
     app.config.update(SECRET_KEY=secret,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=os.getenv('RENDER','').lower()=='true' or os.getenv('SESSION_COOKIE_SECURE')=='1')
     app.extensions['booking_kakao_get'] = kakao_get
+    # MEDIROUTE_WAIT_V1
+    import waitlist_api  # register routes before the blueprint is installed
     app.register_blueprint(bp)
 
 

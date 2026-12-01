@@ -1,0 +1,22 @@
+:root{--wait-gold:#95651e;--wait-light:#fff3d8;--wait-border:#e1c58c}.wait-primary{background:var(--wait-gold)!important;border:1px solid var(--wait-gold)!important;color:#fff!important}.wait-primary:disabled{opacity:.55;cursor:not-allowed}.wait-card{border-color:var(--wait-border);background:#fffdf7}.wait-done>span{background:var(--wait-light);color:var(--wait-gold)}.wait-screen .booking-alert{background:var(--wait-light)}.wait-offer-label{color:#206d48}.wait-rank{display:block;padding:12px;background:var(--wait-light);color:var(--wait-gold);border-radius:8px;text-align:center}.wait-countdown{text-align:center}.wait-countdown strong{font-size:2rem;color:#a13232;font-variant-numeric:tabular-nums}.wait-live-clock{font-variant-numeric:tabular-nums;color:#a13232}.cal-day.waiting.selected{background:var(--wait-gold)!important;color:#fff!important}.wait-queue-slot{display:inline-block;border-radius:8px;background:#f4e5c4;color:#77510b;padding:8px;font-size:12px}.wait-queue-slot.mine{background:var(--wait-gold);color:#fff}
+
+/* MEDIROUTE_WAIT_POLICY_V2 — reservation-to-wait guide */
+.wait-before-note{font-size:13px;line-height:1.6;margin:12px 0}
+.wait-guide-banner{display:flex;align-items:center;gap:12px;width:100%;padding:15px;margin:14px 0;border:1px solid #e3c17b;border-radius:12px;background:#fff7e7;color:#805413;text-align:left;cursor:pointer;font:inherit;box-sizing:border-box}
+.wait-guide-icon{display:grid;place-items:center;flex-shrink:0;width:38px;height:38px;border-radius:50%;background:#95651e;color:white;font-size:17px}
+.wait-guide-content{display:flex;flex:1;flex-direction:column;gap:5px;min-width:0}
+.wait-guide-content strong{font-size:14px;color:#59401b}
+.wait-guide-content small{font-size:12px;line-height:1.5}
+.wait-guide-arrow{font-size:26px;color:#95651e}
+.wait-guide-banner:hover{background:#ffedc9}
+.wait-guide-banner:focus-visible{outline:2px solid #95651e;outline-offset:2px}
+/* MEDIROUTE_SLOT_WAIT_V3 */
+.wait-time-title{margin:12px 0 8px;font-weight:600;color:#805413}
+.wait-time-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(85px,1fr));gap:8px;margin:8px 0 14px}
+.wait-time-choice{display:grid;gap:3px;place-items:center;border:1px solid var(--wait-border);border-radius:9px;padding:10px 6px;background:var(--wait-light);color:var(--wait-gold);cursor:pointer;font:inherit}
+.wait-time-choice small{font-size:11px;line-height:1.2}.wait-time-choice.active{background:var(--wait-gold);color:white}.wait-time-choice:disabled{opacity:.55;cursor:not-allowed;background:#e8ecee;color:#586c76}
+.wait-time-choice:focus-visible{outline:2px solid var(--wait-gold);outline-offset:2px}
+.wait-slot-panel{background:#fff8e8;border:1px solid var(--wait-border);border-radius:12px;padding:12px;margin-top:14px;color:#805413}
+.wait-position-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0;text-align:center}
+.wait-position-grid .wait-queue-slot{padding:10px 3px;white-space:normal}.wait-queue-slot.occupied{background:#e9d09d;color:#77510b}.wait-queue-slot.later{background:#fffaf0;border:1px dashed #c9a96e;color:#805413}.wait-queue-slot.mine{background:var(--wait-gold);color:white}
+

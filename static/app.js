@@ -17,7 +17,7 @@ const scoreLimit = Number(document.querySelector('.app-shell').dataset.limit);
 function notice(id, message, type='') {
   const target = $(id);
   target.textContent = message;
-  target.className = `${id === 'distanceNotice' ? 'notice' : 'inline-status'} ${type}`;
+  target.className = `inline-status ${type}`;
 }
 function text(tag, content, className) {
   const node = document.createElement(tag);
@@ -91,9 +91,7 @@ function renderDetails() {
     text(
       'span',
       `${state.department} · ${state.category} | ` +
-      (state.fieldIds?.[state.department]
-        ? '추천 기준: 진료적합성 80% + 경력점수 20%'
-        : '추천 기준: 가상 전문성 점수')
+      '추천 기준: 해당 분야 전문성과 경력을 반영합니다.'
     )
   );
 }
@@ -103,18 +101,6 @@ function hospitalFor(professor) {
   const normalize=id=>alias[id]||String(id||'').toUpperCase();
   return state.hospitals.find(h=>normalize(h.id)===normalize(professor.hospital_id));
 }
-function toRadians(n) {return n*Math.PI/180;}
-function directDistance(lat1,lon1,lat2,lon2) {
-  const dLat=toRadians(lat2-lat1),dLon=toRadians(lon2-lon1);
-  const a=Math.sin(dLat/2)**2+Math.cos(toRadians(lat1))*Math.cos(toRadians(lat2))*Math.sin(dLon/2)**2;
-  return 6371.0088*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
-}
-function formatDistance(hospital) {
-  if (!hospital) return '병원 위치 미연동';
-  if (!state.origin) return '내 위치 설정 시 거리 표시';
-  return `직선거리 약 ${directDistance(state.origin.lat,state.origin.lng,hospital.lat,hospital.lng).toFixed(1)} km`;
-}
-
 async function getRecommendations() {
   const button = $('recommendBtn');
 
@@ -169,13 +155,16 @@ async function getRecommendations() {
       `/api/recommendations?${qs.toString()}`
     );
 
+    if (data.data_source !== 'db' || data.is_demo === true) {
+      throw new Error('의료진 DB 정보를 불러오지 못했습니다.');
+    }
     state.professors = data.results || [];
     state.isDemo = data.is_demo === true;
     state.shown = 5;
 
     showScreen('results');
     renderRecommendations();
-    await chooseOrigin();
+
 
     notice('intakeStatus', '');
 
@@ -194,27 +183,6 @@ async function getRecommendations() {
 }
 
 function renderRecommendations() { renderBookingRecommendations(); }
-function requestDistanceLocation() {
-  if(state.origin) {
-    notice('distanceNotice','현재 설정된 위치를 기준으로 직선거리를 표시합니다. 실제 이동거리는 길찾기에서 확인할 수 있어요.','success');
-    renderRecommendations();return;
-  }
-  if (!navigator.geolocation) {
-    makeLocationRequestButton('현재 위치를 사용할 수 없어 거리 표시를 생략했어요. 길찾기 화면에서 직접 출발지를 선택할 수 있습니다.');
-    return;
-  }
-  navigator.geolocation.getCurrentPosition(position=>{
-    setOrigin(position.coords.latitude,position.coords.longitude,'내 현재 위치',false);
-    notice('distanceNotice','현재 위치 기준 직선거리를 표시합니다. 길찾기 화면에서 실제 이동거리를 확인할 수 있어요.','success');
-  },()=>makeLocationRequestButton('위치 권한이 없어 거리를 표시하지 못했어요. 길찾기에서 출발지를 검색하거나 다시 위치를 허용할 수 있습니다.'),
-  {enableHighAccuracy:true,timeout:12000,maximumAge:60000});
-}
-function makeLocationRequestButton(message) {
-  const root=$('distanceNotice');root.className='notice';root.replaceChildren(text('span',message));
-  const button=text('button','현재 위치 다시 확인','notice-action');
-  button.type='button';button.addEventListener('click',requestDistanceLocation);
-  root.appendChild(button);
-}
 function openRouteFor(professor) {
   const hospital=hospitalFor(professor);if(!hospital)return;
   state.chosenProfessor=professor;state.route=null;

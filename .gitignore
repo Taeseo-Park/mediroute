@@ -5,3 +5,4 @@ __pycache__/
 .secrets/
 *.sql
 mediroute-final-update/
+mediroute-wait-update/
