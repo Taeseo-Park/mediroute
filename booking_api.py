@@ -87,8 +87,15 @@ def login_required(fn):
     return inner
 
 
+def login_username(obj):
+    username = value(obj, 'username', 20, True)
+    if not (4 <= len(username) <= 20 and username.isascii() and username.isalnum()):
+        raise ValueError('아이디는 영문·숫자 4~20자로 입력하세요.')
+    return username.lower()
+
+
 def member(cur, mid):
-    cur.execute('SELECT `회원ID` AS id, `이름` AS name, `주소` AS address FROM `회원` WHERE `회원ID`=%s', (mid,))
+    cur.execute('SELECT `이름` AS name, `주소` AS address FROM `회원` WHERE `회원ID`=%s', (mid,))
     return cur.fetchone()
 
 
@@ -112,6 +119,7 @@ def me():
 @bp.post('/auth/register')
 def register():
     b = body()
+    username = login_username(b)
     expected = os.environ.get('DEMO_SIGNUP_CODE', '')
     code = value(b, 'signup_code', 128, True)
     if not expected or not hmac.compare_digest(expected.encode(), code.encode()):
@@ -133,6 +141,10 @@ def register():
         cur.execute('SELECT `마지막번호` AS n FROM `회원번호관리` WHERE `관리ID`=1 FOR UPDATE')
         seq=cur.fetchone()
         if not seq: raise ValueError('회원번호관리 DB 설정을 확인하세요.')
+        cur.execute('SELECT 1 FROM `앱계정` WHERE `로그인아이디`=%s FOR UPDATE',(username,))
+        if cur.fetchone():
+            conn.rollback()
+            return jsonify(error='이미 사용 중인 아이디입니다.'),409
         # Compare candidate to existing salted hashes; do not store plaintext or equality fingerprints.
         cur.execute('SELECT `비밀번호해시` AS h FROM `앱계정` FOR UPDATE')
         if any(check_password_hash(row['h'],password) for row in cur.fetchall()):
@@ -143,23 +155,29 @@ def register():
         if len(mid)>20: raise ValueError('회원번호 범위를 초과했습니다.')
         cur.execute('UPDATE `회원번호관리` SET `마지막번호`=%s WHERE `관리ID`=1',(n,))
         cur.execute('INSERT INTO `회원` (`회원ID`,`이름`,`생년월일`,`성별`,`전화번호`,`주소`) VALUES (%s,%s,%s,%s,%s,%s)', (mid,name,dob or None,gender or None,phone or None,address or None))
-        cur.execute('INSERT INTO `앱계정` (`회원ID`,`비밀번호해시`) VALUES (%s,%s)', (mid,hashed))
+        try:
+            cur.execute('INSERT INTO `앱계정` (`회원ID`,`로그인아이디`,`비밀번호해시`) VALUES (%s,%s,%s)', (mid,username,hashed))
+        except pymysql.IntegrityError as exc:
+            conn.rollback()
+            if exc.args and exc.args[0] == 1062:
+                return jsonify(error='이미 사용 중인 아이디이거나 회원번호 충돌입니다. 다시 시도하세요.'),409
+            raise
         conn.commit()
-    return jsonify(member={'id':mid,'name':name,'address':address}, csrf=start_session(mid)), 201
+    return jsonify(member={'name':name,'address':address}, csrf=start_session(mid)), 201
 
 
 @bp.post('/auth/login')
 def login():
     b = body()
-    mid = value(b,'member_id',20,True)
+    username = login_username(b)
     password = value(b,'password',128,True)
     with get_connection() as conn, conn.cursor() as cur:
-        cur.execute('SELECT `비밀번호해시` AS password_hash FROM `앱계정` WHERE `회원ID`=%s', (mid,))
+        cur.execute('SELECT `회원ID` AS mid, `비밀번호해시` AS password_hash FROM `앱계정` WHERE `로그인아이디`=%s', (username,))
         a = cur.fetchone()
-        m = member(cur,mid) if a else None
+        m = member(cur,a['mid']) if a else None
     if not a or not m or not check_password_hash(a['password_hash'], password):
-        return jsonify(error='회원ID 또는 비밀번호가 올바르지 않습니다.'), 401
-    return jsonify(member=m,csrf=start_session(m['id']))
+        return jsonify(error='아이디 또는 비밀번호가 올바르지 않습니다.'), 401
+    return jsonify(member=m,csrf=start_session(a['mid']))
 
 
 @bp.post('/auth/logout')
@@ -269,7 +287,7 @@ RES_SELECT = '''SELECT r.`예약ID` AS id,r.`일정ID` AS slot_id,r.`상태` AS 
     s.`교수ID` AS professor_id,p.`이름` AS professor_name,p.`병원ID` AS hospital_id,h.`병원명` AS hospital_name,
     COALESCE(f.`표준코드`,d.`표준코드`) AS standard_code,std.`표준진료과` AS department,f.`분야명` AS field_name,
     DATE_FORMAT(s.`날짜`,'%%Y-%%m-%%d') AS date,TIME_FORMAT(s.`시간`,'%%H:%%i') AS time,
-    b.`병원환자번호` AS patient_number
+    CASE WHEN b.`병원환자번호` LIKE '%%-DEMO-%%' THEN NULL ELSE b.`병원환자번호` END AS patient_number
     FROM `예약` r JOIN `진료일정` s ON r.`일정ID`=s.`일정ID` JOIN `교수` p ON s.`교수ID`=p.`교수ID`
     JOIN `병원` h ON p.`병원ID`=h.`병원ID`
     JOIN `진료과` d ON d.`진료과ID`=p.`진료과ID` AND d.`병원ID`=p.`병원ID`
@@ -487,3 +505,5 @@ def withdraw_member():
 
 
 # JINRYOITGIL_MEMBER_V1
+
+# JINRYOITGIL_LOGIN_V1

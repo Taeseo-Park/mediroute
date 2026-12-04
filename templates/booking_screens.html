@@ -1,18 +1,18 @@
 <section class="screen booking-screen" id="screen-login">
   <div class="booking-hero"><span class="booking-logo">✚</span><h1>스마트 진료예약</h1><p>경기 남부 대학병원 5곳을 한 번에</p></div>
   <form id="loginForm" class="booking-card booking-form">
-    <h2>로그인</h2><label>통합 회원ID<input name="member_id" required maxlength="20" autocomplete="username" placeholder="가입할 때 발급된 ID"></label>
+    <h2>로그인</h2><label>아이디<input name="username" required minlength="4" maxlength="20" pattern="[A-Za-z0-9]{4,20}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="아이디를 입력하세요"></label>
     <label>비밀번호<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
     <button class="btn btn-primary" type="submit">로그인</button><p id="loginMessage" class="booking-status" role="status"></p>
     <button type="button" class="btn btn-outline" data-screen="signup">처음 오셨나요? 회원가입</button>
   </form><p class="booking-note">본 서비스는 산업공학종합설계 수업의 일환으로 개발된 의료진 추천 및 진료 예약 프로토타입입니다. 실제 진료 예약은 이루어지지 않습니다. 실제 주민등록번호·환자정보·실제 주소는 입력하지 마세요.</p>
 </section>
 <section class="screen booking-screen" id="screen-signup" hidden>
-  <button class="back-button" data-screen="login">← 로그인</button><h1>처음 오셨네요</h1><p>통합 회원ID를 발급받으세요.</p>
+  <button class="back-button" data-screen="login">← 로그인</button><h1>처음 오셨네요</h1><p>사용할 아이디와 비밀번호를 설정해 주세요.</p>
   <form id="signupForm" class="booking-card booking-form">
     <label>가입 코드<input name="signup_code" type="password" required maxlength="128" autocomplete="off"></label>
     <label>이름<input name="name" required maxlength="50" placeholder="이름 입력"></label>
-    <label>비밀번호 (10자 이상)<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label>
+    <label>아이디<input name="username" required minlength="4" maxlength="20" pattern="[A-Za-z0-9]{4,20}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="영문·숫자 4~20자"></label><label>비밀번호 (10자 이상)<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label>
     <label>생년월일<input name="birth" type="date"></label>
     <label>성별<select name="gender"><option value="">선택 안 함</option><option>남</option><option>여</option></select></label>
     <label>연락처<input name="phone" maxlength="20" placeholder="선택 입력"></label>
@@ -24,7 +24,7 @@
   </form>
 </section>
 <section class="screen booking-screen" id="screen-home" hidden>
-  <p class="booking-kicker">안녕하세요</p><h1 id="homeName">회원님</h1><p id="homeId" class="booking-note"></p>
+  <p class="booking-kicker">안녕하세요</p><h1 id="homeName">회원님</h1>
   <div class="booking-hero booking-home-hero"><p>경기 남부 대학병원 5곳</p><h2>어디가 불편하세요?<br>맞는 교수님을 찾아드려요</h2><button class="btn booking-light" data-screen="intake">진료 예약하기 →</button></div>
   <h2>다가오는 예약</h2><div id="homeUpcoming" class="booking-list"></div>
   <h2>대기 중</h2><div id="homeWaiting" class="booking-list"></div><p id="homeMessage" class="booking-status" role="status"></p>
