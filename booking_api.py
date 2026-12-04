@@ -77,6 +77,12 @@ def login_required(fn):
     def inner(*a, **kw):
         if not session.get('member_id'):
             return jsonify(error='로그인이 필요합니다.'), 401
+        with get_connection() as conn, conn.cursor() as cur:
+            cur.execute('SELECT 1 FROM `앱계정` WHERE `회원ID`=%s',(session['member_id'],))
+            exists=cur.fetchone()
+        if not exists:
+            session.clear()
+            return jsonify(error='로그인이 필요합니다.'),401
         return fn(*a, **kw)
     return inner
 
@@ -122,9 +128,20 @@ def register():
     gender = value(b, 'gender', 10)
     phone = value(b, 'phone', 20)
     address = value(b, 'address', 200)
-    mid = uid('U')
     hashed = generate_password_hash(password)
     with get_connection() as conn, conn.cursor() as cur:
+        cur.execute('SELECT `마지막번호` AS n FROM `회원번호관리` WHERE `관리ID`=1 FOR UPDATE')
+        seq=cur.fetchone()
+        if not seq: raise ValueError('회원번호관리 DB 설정을 확인하세요.')
+        # Compare candidate to existing salted hashes; do not store plaintext or equality fingerprints.
+        cur.execute('SELECT `비밀번호해시` AS h FROM `앱계정` FOR UPDATE')
+        if any(check_password_hash(row['h'],password) for row in cur.fetchall()):
+            return jsonify(error='다른 비밀번호를 선택해 주세요.'),400
+        cur.execute("SELECT MAX(CASE WHEN `회원ID` REGEXP '^U[0-9]{1,19}$' THEN CAST(SUBSTRING(`회원ID`,2) AS UNSIGNED) END) AS n FROM `회원`")
+        n=max(int(seq['n']),int(cur.fetchone()['n'] or 0))+1
+        mid=f'U{n:06d}'
+        if len(mid)>20: raise ValueError('회원번호 범위를 초과했습니다.')
+        cur.execute('UPDATE `회원번호관리` SET `마지막번호`=%s WHERE `관리ID`=1',(n,))
         cur.execute('INSERT INTO `회원` (`회원ID`,`이름`,`생년월일`,`성별`,`전화번호`,`주소`) VALUES (%s,%s,%s,%s,%s,%s)', (mid,name,dob or None,gender or None,phone or None,address or None))
         cur.execute('INSERT INTO `앱계정` (`회원ID`,`비밀번호해시`) VALUES (%s,%s)', (mid,hashed))
         conn.commit()
@@ -235,7 +252,7 @@ def wait_dates(pid):
             FROM `진료일정` s LEFT JOIN `예약` r ON r.`유효일정ID`=s.`일정ID`
             LEFT JOIN `대기연동` x ON x.`배정일정ID`=s.`일정ID`
             WHERE s.`교수ID`=%s AND s.`날짜` >= %s AND TIMESTAMP(s.`날짜`,s.`시간`)>%s
-            AND (r.`예약ID` IS NOT NULL OR x.`배정일정ID` IS NOT NULL)
+            AND r.`예약ID` IS NOT NULL AND r.`상태`='예약확정'
             ORDER BY s.`날짜`,s.`시간`''',(mid,pid,now.date(),now))
         rows=cur.fetchall()
     grouped={}
@@ -405,3 +422,68 @@ def address_search():
         return jsonify(results=rows)
     except Exception:
         return jsonify(error='주소 검색 실패. 기존 카카오 REST API 설정을 확인하세요.'),502
+
+
+@bp.post('/auth/withdraw')
+@login_required
+def withdraw_member():
+    from waitlist_api import lock_professor, lock_member, offer_slot, Conflict
+    mid=session['member_id']
+    password=value(body(),'password',128,True)
+    # All affected professor locks precede member lock, matching the booking/waitlist order.
+    def affected(cur, locking=False):
+        suffix=' FOR UPDATE' if locking else ''
+        cur.execute('SELECT w.`교수ID` AS pid FROM `대기` w WHERE w.`회원ID`=%s'+suffix,(mid,))
+        ids={r['pid'] for r in cur.fetchall()}
+        cur.execute('SELECT s.`교수ID` AS pid FROM `예약` r JOIN `진료일정` s ON s.`일정ID`=r.`일정ID` WHERE r.`회원ID`=%s'+suffix,(mid,))
+        return ids | {r['pid'] for r in cur.fetchall()}
+    with get_connection() as conn,conn.cursor() as cur:
+        cur.execute('SELECT `비밀번호해시` AS h FROM `앱계정` WHERE `회원ID`=%s',(mid,))
+        a=cur.fetchone()
+        if not a or not check_password_hash(a['h'],password):
+            return jsonify(error='비밀번호가 올바르지 않습니다.'),403
+        ids=affected(cur)
+    with get_connection() as conn,conn.cursor() as cur:
+        try:
+            for pid in sorted(ids): lock_professor(cur,pid)
+            lock_member(cur,mid)
+            if not affected(cur,True).issubset(ids):
+                raise Conflict('예약 또는 대기 내역이 변경되었습니다. 다시 시도하세요.')
+            cur.execute('SELECT `비밀번호해시` AS h FROM `앱계정` WHERE `회원ID`=%s FOR UPDATE',(mid,))
+            a=cur.fetchone()
+            if not a or not check_password_hash(a['h'],password):
+                raise Conflict('계정이 변경되었습니다. 다시 로그인하세요.')
+            # Refuse unreviewed schema dependencies; rollback on any unexpected FK failure.
+            cur.execute("""SELECT TABLE_NAME AS t,COLUMN_NAME AS c,REFERENCED_TABLE_NAME AS p
+                FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE()
+                AND REFERENCED_TABLE_NAME IN ('회원','예약','대기')""")
+            allowed={('앱계정','회원ID','회원'),('병원별_환자번호','회원ID','회원'),('예약','회원ID','회원'),('대기','회원ID','회원'),('대기연동','대기ID','대기'),('대기연동','확정예약ID','예약')}
+            if any((r['t'],r['c'],r['p']) not in allowed for r in cur.fetchall()):
+                raise Conflict('추가 DB 참조 관계가 있습니다. 관리자에게 문의하세요.')
+            cur.execute("""SELECT w.`교수ID` AS pid,x.`배정일정ID` AS slot
+                FROM `대기` w JOIN `대기연동` x ON x.`대기ID`=w.`대기ID`
+                WHERE w.`회원ID`=%s AND x.`배정일정ID` IS NOT NULL FOR UPDATE""",(mid,))
+            freed={(r['pid'],r['slot']) for r in cur.fetchall()}
+            cur.execute("""SELECT s.`교수ID` AS pid,r.`일정ID` AS slot
+                FROM `예약` r JOIN `진료일정` s ON s.`일정ID`=r.`일정ID`
+                WHERE r.`회원ID`=%s AND r.`상태`='예약확정' FOR UPDATE""",(mid,))
+            freed.update((r['pid'],r['slot']) for r in cur.fetchall())
+            # Delete dependent rows first. Do not disable FK checks.
+            cur.execute('DELETE x FROM `대기연동` x JOIN `대기` w ON x.`대기ID`=w.`대기ID` WHERE w.`회원ID`=%s',(mid,))
+            cur.execute('DELETE FROM `대기` WHERE `회원ID`=%s',(mid,))
+            cur.execute("DELETE FROM `예약` WHERE `회원ID`=%s AND `상태`='예약확정'",(mid,))
+            # Preserve cancellation statistics, remove direct identifying free text as well.
+            cur.execute("UPDATE `예약` SET `회원ID`=NULL,`요청사항`=NULL WHERE `회원ID`=%s AND `상태`='예약취소'",(mid,))
+            cur.execute('DELETE FROM `병원별_환자번호` WHERE `회원ID`=%s',(mid,))
+            cur.execute('DELETE FROM `앱계정` WHERE `회원ID`=%s',(mid,))
+            cur.execute('DELETE FROM `회원` WHERE `회원ID`=%s',(mid,))
+            now=now_kst()
+            for pid,slot in sorted(freed): offer_slot(cur,pid,slot,now)
+            conn.commit()
+        except Exception:
+            conn.rollback();raise
+    session.clear()
+    return jsonify(ok=True,csrf=csrf())
+
+
+# JINRYOITGIL_MEMBER_V1

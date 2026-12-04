@@ -148,10 +148,10 @@ def validate_selection(cur,pid,slot,mid,now):
     if not s or s['visit']<=now: raise Conflict('지난 일정 또는 잘못된 진료일정입니다.')
     visit=s['visit']
     rows=queue(cur,pid,slot)
-    cur.execute('SELECT `회원ID` AS mid FROM `예약` WHERE `유효일정ID`=%s FOR UPDATE',(slot,))
+    cur.execute('SELECT `회원ID` AS mid FROM `예약` WHERE `유효일정ID`=%s AND `상태`=\'예약확정\' FOR UPDATE',(slot,))
     booked=cur.fetchone()
     held=any(x['status']=='알림발송' and x['slot_id']==slot for x in rows)
-    if not (booked or held): raise Conflict('해당 시간은 일반 예약 가능합니다. 일정을 다시 조회하세요.')
+    if not booked: raise Conflict('해당 시간에 확정 예약이 없습니다. 예약 가능 일정을 다시 조회하세요.')
     if booked and booked['mid']==mid: raise Conflict('이미 본인이 예약한 시간입니다.')
     if len(rows)>=3: raise Conflict('해당 시간의 대기가 마감되었습니다.')
     cur.execute(f'SELECT `회원자리` AS pos,`교수ID` AS pid FROM `대기` WHERE `회원ID`=%s AND `상태` IN {ACTIVE} FOR UPDATE',(mid,))

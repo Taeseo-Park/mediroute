@@ -97,6 +97,14 @@ function routeFromReservation(r,from){book.routeReturn=from;openRouteFor({id:r.p
 async function openDetail(rid){showScreen('resdetail');bmsg('detailMessage','조회 중...');$b('detailInfo').replaceChildren();$b('detailCancel').hidden=true;$b('detailRoute').disabled=true;try{const d=await bfetch('/api/reservations/'+encodeURIComponent(rid));book.detail=d.reservation;reservationInfo($b('detailInfo'),book.detail);$b('detailRoute').disabled=false;$b('detailCancel').hidden=book.detail.status!=='예약확정'||`${book.detail.date} ${book.detail.time}`<=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());bmsg('detailMessage');}catch(e){bmsg('detailMessage',e.message);}}
 function openCancel(r){book.cancelTarget=r;bmsg('cancelSummary',`${r.date} ${r.time} · ${r.professor_name} 교수`);bmsg('cancelMessage');$b('cancelDialog').showModal();}
 async function initBooking(){
+  $b('withdrawBtn').addEventListener('click',()=>{$b('withdrawForm').reset();bmsg('withdrawMessage');$b('withdrawDialog').showModal();});
+  $b('withdrawClose').addEventListener('click',()=>$b('withdrawDialog').close());
+  $b('withdrawForm').addEventListener('submit',async e=>{
+    e.preventDefault();const btn=e.target.querySelector('[type=submit]');btn.disabled=true;bmsg('withdrawMessage','처리 중...');
+    try{await bfetch('/api/auth/withdraw',formData(e.target));$b('withdrawDialog').close();e.target.reset();setMember(null);showScreen('login');bmsg('loginMessage','회원탈퇴가 완료되었습니다.');}
+    catch(err){bmsg('withdrawMessage',err.message);}finally{btn.disabled=false;}
+  });
+
   $b('waitGuideBtn').addEventListener('click',()=>$b('waitTab').click());
   document.querySelectorAll('[data-screen]').forEach(e=>e.addEventListener('click',()=>goBooking(e.dataset.screen)));
   $b('loginForm').addEventListener('submit',async e=>{e.preventDefault();const btn=e.target.querySelector('[type=submit]');btn.disabled=true;bmsg('loginMessage');try{const d=await bfetch('/api/auth/login',formData(e.target));setMember(d.member);e.target.reset();await goBooking('home');}catch(err){bmsg('loginMessage',err.message);}finally{btn.disabled=false;}});
